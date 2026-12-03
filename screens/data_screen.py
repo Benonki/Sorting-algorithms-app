@@ -1,17 +1,22 @@
+import time
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
 
 from data_service import generate_data, load_data, TYPES
+from sorting_algorithms import ALGORITHMS, is_sorted
+
+PREVIEW_LIMIT = 1000
 
 
 class DataScreen:
     def __init__(self, root):
         self.root = root
         self.data = []
+        self.result = []
         root.title('Zaawansowane algorytmy sortowania')
-        root.geometry('820x600')
-        root.minsize(620, 480)
+        root.geometry('1000x760')
+        root.minsize(760, 600)
 
         main = ttk.Frame(root, padding=18)
         main.pack(fill='both', expand=True)
@@ -41,19 +46,47 @@ class DataScreen:
         ttk.Button(actions, text='Wczytaj CSV / TXT', command=self.load).pack(side='left')
         ttk.Button(actions, text='Wyczyść dane', command=self.clear).pack(side='left', padx=8)
 
-        preview = ttk.LabelFrame(main, text='Podgląd danych', padding=10)
-        preview.pack(fill='both', expand=True)
+        sorting = ttk.LabelFrame(main, text='Sortowanie', padding=12)
+        sorting.pack(fill='x', pady=(0, 10))
+        names = list(ALGORITHMS)
+        self.algorithm = tk.StringVar(value=names[0])
+        ttk.Label(sorting, text='Algorytm:').grid(row=0, column=0, sticky='w')
+        ttk.Combobox(sorting, textvariable=self.algorithm, values=names,
+                     state='readonly').grid(row=0, column=1, sticky='ew', padx=10)
+        ttk.Button(sorting, text='Sortuj', command=self.sort).grid(row=0, column=2, sticky='e')
+        sorting.columnconfigure(1, weight=1)
+
+        panes = ttk.Frame(main)
+        panes.pack(fill='both', expand=True)
+        panes.columnconfigure(0, weight=1, uniform='pane')
+        panes.columnconfigure(1, weight=1, uniform='pane')
+        panes.rowconfigure(0, weight=1)
+
+        preview = ttk.LabelFrame(panes, text='Podgląd danych', padding=10)
+        preview.grid(row=0, column=0, sticky='nsew', padx=(0, 5))
         self.info = ttk.Label(preview, text='Brak danych')
         self.info.pack(anchor='w', pady=(0, 6))
-        self.source = ttk.Label(preview, text='', wraplength=560)
+        self.source = ttk.Label(preview, text='', wraplength=420)
         self.source.pack(anchor='w')
-        area = ttk.Frame(preview)
+        self.output = self.create_text_area(preview)
+
+        result = ttk.LabelFrame(panes, text='Wynik sortowania', padding=10)
+        result.grid(row=0, column=1, sticky='nsew', padx=(5, 0))
+        self.result_info = ttk.Label(result, text='Brak wyniku')
+        self.result_info.pack(anchor='w', pady=(0, 6))
+        self.result_status = ttk.Label(result, text='', wraplength=420)
+        self.result_status.pack(anchor='w')
+        self.result_output = self.create_text_area(result)
+
+    def create_text_area(self, parent):
+        area = ttk.Frame(parent)
         area.pack(fill='both', expand=True)
-        self.output = tk.Text(area, wrap='word', font=('Consolas', 11), state='disabled')
-        scroll = ttk.Scrollbar(area, command=self.output.yview)
-        self.output.configure(yscrollcommand=scroll.set)
+        text = tk.Text(area, wrap='word', font=('Consolas', 11), state='disabled')
+        scroll = ttk.Scrollbar(area, command=text.yview)
+        text.configure(yscrollcommand=scroll.set)
         scroll.pack(side='right', fill='y')
-        self.output.pack(side='left', fill='both', expand=True)
+        text.pack(side='left', fill='both', expand=True)
+        return text
 
     def generate(self):
         try:
@@ -81,16 +114,52 @@ class DataScreen:
         self.data = []
         self.show_data('')
 
+    def sort(self):
+        if not self.data:
+            messagebox.showwarning('Brak danych', 'Najpierw wygeneruj lub wczytaj dane.')
+            return
+        name = self.algorithm.get()
+        self.root.config(cursor='watch')
+        self.root.update_idletasks()
+        try:
+            start = time.perf_counter()
+            self.result = ALGORITHMS[name](self.data)
+            elapsed = time.perf_counter() - start
+        except (ValueError, MemoryError) as error:
+            messagebox.showerror('Błąd sortowania', str(error) or 'Za mało pamięci.')
+            return
+        finally:
+            self.root.config(cursor='')
+        self.show_result(name, elapsed)
+
     def show_data(self, source):
         self.source.config(text=source)
-        self.output.config(state='normal')
-        self.output.delete('1.0', 'end')
         if self.data:
             self.info.config(text=f'Liczba elementów: {len(self.data)} | Min: {min(self.data)} | Max: {max(self.data)}')
-            self.output.insert('end', ', '.join(map(str, self.data[:1000])))
-            if len(self.data) > 1000:
-                self.output.insert('end', '\n\nPokazano pierwsze 1000 elementów. Wszystkie dane są w pamięci.')
+            self.fill_text(self.output, self.data)
         else:
             self.info.config(text='Brak danych')
-        self.output.config(state='disabled')
+            self.fill_text(self.output, [])
+        self.result = []
+        self.show_result('')
 
+    def show_result(self, name, elapsed=None):
+        if self.result:
+            correct = is_sorted(self.result) and len(self.result) == len(self.data)
+            self.result_info.config(text=f'Algorytm: {name} | Czas: {elapsed * 1000:.2f} ms')
+            self.result_status.config(
+                text=f'Liczba elementów: {len(self.result)} | Poprawnie posortowane: {"TAK" if correct else "NIE"}',
+                foreground='green' if correct else 'red')
+        else:
+            self.result_info.config(text='Brak wyniku')
+            self.result_status.config(text='')
+        self.fill_text(self.result_output, self.result)
+
+    def fill_text(self, widget, values):
+        widget.config(state='normal')
+        widget.delete('1.0', 'end')
+        if values:
+            widget.insert('end', ', '.join(map(str, values[:PREVIEW_LIMIT])))
+            if len(values) > PREVIEW_LIMIT:
+                widget.insert('end', f'\n\nPokazano pierwsze {PREVIEW_LIMIT} elementów. Wszystkie dane są w pamięci.')
+        widget.config(state='disabled')
