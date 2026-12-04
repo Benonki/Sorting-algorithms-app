@@ -23,3 +23,9 @@ A Python-based application for comparing advanced sorting algorithms, allowing u
    ```bash
    python main.py
    ```
+   
+## 🖼️ Showcase
+
+<div align="center">
+  <img src="https://github.com/Benonki/Portfolio/blob/main/StronaGlowna/sc/sort.png" alt="Preview of My Project">
+</div>
